@@ -1,0 +1,65 @@
+# SAI LLM Client
+
+招商 AI 的 JSON 输出统一通过 S5-GW 接口调用，并使用注册的 JSON Schema 做校验。项目只使用虚构测试数据。
+
+## 运行
+
+Python 3.11+：
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pytest -v
+```
+
+## 配置
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `SAI_GW_BASE_URL` | S5-GW 基础地址；客户端向其 `/v1/chat/completions` 发起请求 |
+| `SAI_GW_TOKEN` | S5-GW Bearer 凭证 |
+
+每个网关请求均携带 `task_id`、`task_type`、`org_id`、`site_id`、`schema_ref` 和消息。每次请求超时为 60 秒。
+
+## 错误码
+
+| 错误码 | 含义 |
+| --- | --- |
+| `PARSE_ERROR` | 网关返回的内容无法解析为 JSON |
+| `SCHEMA_INVALID` | 首次输出及最多两次纠错后仍不符合 schema |
+| `UPSTREAM_ERROR` | 网关 5xx 或网络错误经两次指数退避重试后仍失败 |
+| `GW_REJECTED` | 网关返回 429 或 503；不重试 |
+| `TIMEOUT` | 单次网关请求超过 60 秒 |
+
+每次调用结果记录 `tokens_in`、`tokens_out`、总耗时 `latency_ms` 和网关调用总次数 `attempts`。Schema 错误路径附加在纠错用户消息中。纠错最多额外调用两次；网关上游错误最多额外调用两次，退避间隔为 1 秒和 2 秒。
+
+## S5-GW 对接点
+
+`app/modules/sai/gateway.py` 中的 `HTTPGateway` 是唯一生产网络边界。当前接口桩按 JSON `output`、`tokens_in`、`tokens_out` 读取网关响应；若 S5-GW 确认采用不同的 URL、请求或响应封装，只需在该适配器中映射。业务代码与 FakeLLM 均调用同一个 `Gateway.complete` 接口，不引入模型供应商 SDK，也不直连模型服务。
+
+`FakeLLM` 接受预设 JSON、JSON 字符串、非法 JSON、`timeout`、网络错误及 HTTP 5xx/429/503 行为序列，供单元测试与其他工单复用。
+
+## 测试结果
+
+以下是本仓库执行 `python -m pytest -v` 的输出：
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.14.3, pytest-8.4.0, pluggy-1.7.0 -- C:\Users\id258\AppData\Local\Programs\Python\Python314\python.exe
+cachedir: .pytest_cache
+rootdir: D:\clawhunt\build_2534
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 9 items
+
+tests/test_llm_client.py::test_invalid_schema_then_valid_succeeds_with_two_attempts_and_metadata PASSED [ 11%]
+tests/test_llm_client.py::test_three_invalid_outputs_fail_schema_invalid PASSED [ 22%]
+tests/test_llm_client.py::test_non_json_output_is_parse_error PASSED     [ 33%]
+tests/test_llm_client.py::test_upstream_5xx_or_network_error_retries_twice[behavior0] PASSED [ 44%]
+tests/test_llm_client.py::test_upstream_5xx_or_network_error_retries_twice[behavior1] PASSED [ 55%]
+tests/test_llm_client.py::test_gateway_rejections_do_not_retry[429] PASSED [ 66%]
+tests/test_llm_client.py::test_gateway_rejections_do_not_retry[503] PASSED [ 77%]
+tests/test_llm_client.py::test_timeout_fails_without_retry_and_uses_sixty_second_timeout PASSED [ 88%]
+tests/test_llm_client.py::test_sai_source_contains_no_direct_model_service_request_code PASSED [100%]
+
+============================== 9 passed in 0.35s ==============================
+```
