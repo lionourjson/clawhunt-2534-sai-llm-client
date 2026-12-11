@@ -44,9 +44,9 @@ python -m pytest -v
 
 ```text
 ============================= test session starts =============================
-platform win32 -- Python 3.14.3, pytest-8.4.0, pluggy-1.7.0 -- C:\Users\id258\AppData\Local\Programs\Python\Python314\python.exe
+platform win32 -- Python 3.14.3, pytest-8.4.0, pluggy-1.7.0
 cachedir: .pytest_cache
-rootdir: D:\clawhunt\build_2534
+rootdir: <repo_root>
 plugins: anyio-4.16.0, asyncio-1.5.0
 asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
 collecting ... collected 9 items
