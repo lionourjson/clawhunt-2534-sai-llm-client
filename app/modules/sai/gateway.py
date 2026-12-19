@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
@@ -52,8 +53,13 @@ class HTTPGateway:
         )
         try:
             with urlopen(request, timeout=timeout) as response:
-                raw = response.read().decode("utf-8")
-                parsed = json.loads(raw)
+                raw = response.read().decode("utf-8", errors="replace")
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    return GatewayResponse(status_code=response.status, body=raw)
+                if not isinstance(parsed, dict):
+                    return GatewayResponse(status_code=response.status, body=parsed)
                 return GatewayResponse(
                     status_code=response.status,
                     body=parsed.get("output", parsed),
@@ -66,5 +72,11 @@ class HTTPGateway:
             if 500 <= exc.code <= 599:
                 raise GatewayError(f"gateway upstream error: HTTP {exc.code}", exc.code) from exc
             raise GatewayError(f"gateway returned HTTP {exc.code}", exc.code) from exc
-        except (URLError, OSError, TimeoutError) as exc:
+        except (socket.timeout, TimeoutError) as exc:
+            raise TimeoutError(f"gateway request timed out: {exc}") from exc
+        except URLError as exc:
+            if isinstance(exc.reason, (socket.timeout, TimeoutError)):
+                raise TimeoutError(f"gateway request timed out: {exc.reason}") from exc
+            raise GatewayError(f"gateway network error: {exc}") from exc
+        except OSError as exc:
             raise GatewayError(f"gateway network error: {exc}") from exc
